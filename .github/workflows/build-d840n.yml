@@ -7,6 +7,9 @@ name: Build SK-D840N firmware (self-build)
 # mirror of fxfall/ZWRT.
 
 on:
+  push:
+    branches: [build/d840n]
+    paths: ['.github/workflows/build-d840n.yml', 'build/d840n.config']
   workflow_dispatch:
     inputs:
       source_ref:
@@ -46,7 +49,7 @@ jobs:
       - name: Checkout ZWRT source at pinned ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_ref }}
+          ref: ${{ inputs.source_ref || 'aa179e080eb30228d29e5341080b268e65373c90' }}
           path: src
           fetch-depth: 1
 
@@ -161,7 +164,7 @@ jobs:
             zip.sha256
 
       - name: Publish Release
-        if: inputs.publish_release
+        if: ${{ inputs.publish_release != false }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
