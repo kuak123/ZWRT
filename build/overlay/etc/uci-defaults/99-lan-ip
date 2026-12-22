@@ -1,0 +1,9 @@
+#!/bin/sh
+# Default LAN IP variant: set LAN to __LAN_IP__/24 on first boot.
+# Runs after config_generate (which defaults LAN to 192.168.1.1), so this
+# overrides it. In initramfs (RAM) every boot is a first boot, so it applies
+# there too. Failsafe/preinit IP is unaffected (stays upstream default).
+uci -q delete network.lan.ipaddr
+uci add_list network.lan.ipaddr='__LAN_IP__/24'
+uci commit network
+exit 0

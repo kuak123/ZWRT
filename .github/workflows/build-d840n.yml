@@ -9,7 +9,8 @@ name: Build SK-D840N firmware (self-build)
 on:
   push:
     branches: [build/d840n]
-    paths: ['.github/workflows/build-d840n.yml', 'build/d840n.config']
+    paths: ['.github/workflows/build-d840n.yml', 'build/d840n.config',
+            'build/d840n-variant.conf', 'build/overlay/**']
   workflow_dispatch:
     inputs:
       source_ref:
@@ -90,6 +91,34 @@ jobs:
           restore-keys: |
             d840n-selfbuild-
 
+      - name: Apply build variant (default LAN IP)
+        id: variant
+        run: |
+          set -euo pipefail
+          # Variant switch lives in build/d840n-variant.conf (LAN_IP=...).
+          # Empty or 192.168.1.1 = upstream default, no overlay injected.
+          LAN_IP=""
+          if [ -f buildcfg/build/d840n-variant.conf ]; then
+            LAN_IP="$(sed -n 's/^LAN_IP=//p' buildcfg/build/d840n-variant.conf | tail -1 | tr -d ' \r')"
+          fi
+          echo "Variant LAN_IP='${LAN_IP}'"
+          if [ -n "$LAN_IP" ] && [ "$LAN_IP" != "192.168.1.1" ]; then
+            mkdir -p src/files/etc/uci-defaults
+            sed "s/__LAN_IP__/${LAN_IP}/g" \
+              buildcfg/build/overlay/etc/uci-defaults/99-lan-ip \
+              > src/files/etc/uci-defaults/99-lan-ip
+            chmod +x src/files/etc/uci-defaults/99-lan-ip
+            grep -q "$LAN_IP" src/files/etc/uci-defaults/99-lan-ip
+            echo "lan_ip=$LAN_IP" >> "$GITHUB_OUTPUT"
+            echo "suffix=-lan$(echo "$LAN_IP" | cut -d. -f3)" >> "$GITHUB_OUTPUT"
+            echo "Injected uci-defaults LAN IP override: $LAN_IP"
+            cat src/files/etc/uci-defaults/99-lan-ip
+          else
+            echo "lan_ip=192.168.1.1" >> "$GITHUB_OUTPUT"
+            echo "suffix=" >> "$GITHUB_OUTPUT"
+            echo "Default LAN IP 192.168.1.1, no overlay."
+          fi
+
       - name: Update and install feeds
         working-directory: src
         run: |
@@ -146,10 +175,11 @@ jobs:
           Source commit: ${{ steps.src.outputs.sha }}
           Kernel: $KVER
           Target: skyworth_sk-d840n (zxboot 32M FIT conf@133 + 196M UBI, TTL flash, no U-Boot env changes)
+          Default LAN IP: ${{ steps.variant.outputs.lan_ip }} (LuCI http://${{ steps.variant.outputs.lan_ip }})
           Flash: TFTP-boot initramfs.itb, then sysupgrade -n the squashfs-sysupgrade.bin.
           EOF
           (cd "$STAGE" && sha256sum ./*.itb ./*.bin > sha256sums.txt && cat sha256sums.txt)
-          ZIP="zwrt-skyworth_sk-d840n-${{ steps.src.outputs.short }}-selfbuild.zip"
+          ZIP="zwrt-skyworth_sk-d840n-${{ steps.src.outputs.short }}-selfbuild${{ steps.variant.outputs.suffix }}.zip"
           (cd "$STAGE" && zip -r "../$ZIP" .)
           sha256sum "$ZIP" | tee zip.sha256
           echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
@@ -158,7 +188,7 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zwrt-skyworth_sk-d840n-${{ steps.src.outputs.short }}-selfbuild
+          name: zwrt-skyworth_sk-d840n-${{ steps.src.outputs.short }}-selfbuild${{ steps.variant.outputs.suffix }}
           path: |
             ${{ steps.collect.outputs.zip }}
             zip.sha256
@@ -170,7 +200,7 @@ jobs:
         run: |
           set -euo pipefail
           DATE="$(date +%Y%m%d-%H%M)"
-          TAG="skyworth_sk-d840n-${DATE}-${{ steps.src.outputs.short }}-selfbuild"
+          TAG="skyworth_sk-d840n-${DATE}-${{ steps.src.outputs.short }}-selfbuild${{ steps.variant.outputs.suffix }}"
           ZIP="${{ steps.collect.outputs.zip }}"
           ZIPSHA="$(cut -d' ' -f1 zip.sha256)"
           cat > release-notes.md <<EOF
@@ -180,6 +210,7 @@ jobs:
           - 内核版本: ${{ steps.collect.outputs.kernel }}
           - 编译环境: GitHub 官方 ubuntu-24.04 runner，apt 依赖，工具链源码编译；无第三方 Docker 镜像、无第三方工具链缓存
           - zip: \`$ZIP\`，sha256 \`$ZIPSHA\`
+          - **默认 LAN IP: ${{ steps.variant.outputs.lan_ip }}**（LuCI http://${{ steps.variant.outputs.lan_ip }}；RAM 版 initramfs 与 NAND 版 sysupgrade 均生效，uci-defaults 首次启动设置；failsafe/preinit IP 保持上游默认）
 
           ## 本轮添加的软件包
 
@@ -194,10 +225,11 @@ jobs:
           - 编译链: 自建（官方 runner + 源码工具链），builder 版用 Nattsu39 Docker 镜像 + 工具链缓存
           - 去掉 CONFIG_ALL_KMODS（仅影响 =m kmod apk 仓库，本构建不发布 apk repo，固件内 =y 包面不变）
           - 其余 seed 配置与 builder 第三轮等效（target skyworth_sk-d840n、无 WiFi）
+          - 与上一自建版的差异: 仅默认 LAN IP（build/d840n-variant.conf 开关，uci-defaults overlay 注入；改回 192.168.1.1 即恢复默认版）
           EOF
           gh release create "$TAG" "$ZIP" zip.sha256 \
             --repo "$GITHUB_REPOSITORY" \
-            --title "SK-D840N ZWRT self-build ${{ steps.src.outputs.short }}" \
+            --title "SK-D840N ZWRT self-build ${{ steps.src.outputs.short }}${{ steps.variant.outputs.suffix }} (LAN ${{ steps.variant.outputs.lan_ip }})" \
             --notes-file release-notes.md \
             --target "${{ github.sha }}"
           echo "Release tag: $TAG"
