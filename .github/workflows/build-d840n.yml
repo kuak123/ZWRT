@@ -1,0 +1,200 @@
+name: Build SK-D840N firmware (self-build)
+
+# Self-build chain for SK-D840N: source = this fork (kuak123/ZWRT) at a pinned
+# commit, GitHub official ubuntu-24.04 runner, apt dependencies, toolchain built
+# from source. No third-party Docker image, no third-party toolchain cache.
+# This workflow lives on the build/d840n branch; the next branch stays a clean
+# mirror of fxfall/ZWRT.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Source commit/branch to build (pin a full SHA for reproducibility)"
+        required: true
+        default: "aa179e080eb30228d29e5341080b268e65373c90"
+      publish_release:
+        description: "Publish a GitHub Release with the firmware zip"
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  TZ: Asia/Singapore
+  CCACHE_DIR: ${{ github.workspace }}/src/.ccache
+  CCACHE_SLOPPINESS: file_macro,locale,time_macros,pch_defines,random_seed
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Checkout build config (this branch)
+        uses: actions/checkout@v4
+        with:
+          path: buildcfg
+
+      - name: Checkout ZWRT source at pinned ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          path: src
+          fetch-depth: 1
+
+      - name: Record source commit
+        id: src
+        working-directory: src
+        run: |
+          SHA="$(git rev-parse HEAD)"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "Source commit: $SHA"
+          git log -1 --format='%ci %s'
+
+      - name: Install build dependencies (apt)
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            aria2 autoconf automake autopoint bison build-essential bzip2 \
+            ccache clang cmake cpio curl device-tree-compiler file flex gawk \
+            gettext git gperf help2man intltool libelf-dev libglib2.0-dev \
+            libgmp-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev \
+            libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev \
+            lld llvm ninja-build p7zip-full patch pkgconf python3 \
+            python3-ply python3-pyelftools python3-setuptools re2c rsync \
+            squashfs-tools swig texinfo time unzip wget xxd xz-utils \
+            zlib1g-dev zstd
+          sudo apt-get clean
+
+      - name: Restore dl/ and ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            src/dl
+            src/.ccache
+          key: d840n-selfbuild-${{ steps.src.outputs.sha }}-${{ hashFiles('buildcfg/build/d840n.config') }}
+          restore-keys: |
+            d840n-selfbuild-
+
+      - name: Update and install feeds
+        working-directory: src
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure (seed config + defconfig)
+        working-directory: src
+        run: |
+          cp "$GITHUB_WORKSPACE/buildcfg/build/d840n.config" .config
+          make defconfig
+          make prereq
+          # Gate: required packages must survive defconfig as =y
+          for p in luci-app-statistics luci-i18n-statistics-zh-cn \
+                   collectd-mod-thermal udpxy igmpproxy etherwake tailscale \
+                   e2fsprogs block-mount ppp ppp-mod-pppoe luci-proto-ppp \
+                   odhcpd-ipv6only odhcp6c kmod-usb-net kmod-usb-net-rndis \
+                   kmod-usb-net-cdc-ether kmod-usb-net-cdc-ncm firewall4; do
+            grep -q "^CONFIG_PACKAGE_${p}=y" .config || { echo "MISSING =y: $p"; exit 1; }
+          done
+          grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840n=y' .config
+          echo "Config gate passed."
+
+      - name: Download package sources
+        working-directory: src
+        run: |
+          make download -j$(($(nproc) * 2))
+          find dl -maxdepth 2 -type f -size -1024c ! -path 'dl/go-mod-cache/*' -delete || true
+          make download -j$(($(nproc) * 2))
+
+      - name: Compile firmware
+        working-directory: src
+        run: |
+          make IGNORE_ERRORS=m -j$(($(nproc) + 1)) || make IGNORE_ERRORS=m -j1 V=s
+
+      - name: Collect artifacts
+        id: collect
+        run: |
+          set -euo pipefail
+          BIN="src/bin/targets/zte/zx279133"
+          ls -la "$BIN"
+          STAGE="stage"
+          mkdir -p "$STAGE/buildinfo"
+          cp "$BIN"/*sk-d840n*initramfs*.itb "$STAGE"/
+          cp "$BIN"/*sk-d840n*squashfs-sysupgrade.bin "$STAGE"/
+          for f in config.buildinfo feeds.buildinfo version.buildinfo profiles.json; do
+            [ -f "$BIN/$f" ] && cp "$BIN/$f" "$STAGE/buildinfo/" || true
+          done
+          KVER="$(ls src/build_dir/target-*/linux-zte_zx279133/linux-*/.config >/dev/null 2>&1 && \
+                  basename "$(ls -d src/build_dir/target-*/linux-zte_zx279133/linux-* | head -1)" | sed 's/linux-//' || echo unknown)"
+          echo "kernel=$KVER" >> "$GITHUB_OUTPUT"
+          cat > "$STAGE/README.txt" <<EOF
+          SK-D840N ZWRT firmware (self-build, kuak123/ZWRT)
+          Source commit: ${{ steps.src.outputs.sha }}
+          Kernel: $KVER
+          Target: skyworth_sk-d840n (zxboot 32M FIT conf@133 + 196M UBI, TTL flash, no U-Boot env changes)
+          Flash: TFTP-boot initramfs.itb, then sysupgrade -n the squashfs-sysupgrade.bin.
+          EOF
+          (cd "$STAGE" && sha256sum ./*.itb ./*.bin > sha256sums.txt && cat sha256sums.txt)
+          ZIP="zwrt-skyworth_sk-d840n-${{ steps.src.outputs.short }}-selfbuild.zip"
+          (cd "$STAGE" && zip -r "../$ZIP" .)
+          sha256sum "$ZIP" | tee zip.sha256
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+          ls -la "$ZIP"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zwrt-skyworth_sk-d840n-${{ steps.src.outputs.short }}-selfbuild
+          path: |
+            ${{ steps.collect.outputs.zip }}
+            zip.sha256
+
+      - name: Publish Release
+        if: inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          DATE="$(date +%Y%m%d-%H%M)"
+          TAG="skyworth_sk-d840n-${DATE}-${{ steps.src.outputs.short }}-selfbuild"
+          ZIP="${{ steps.collect.outputs.zip }}"
+          ZIPSHA="$(cut -d' ' -f1 zip.sha256)"
+          cat > release-notes.md <<EOF
+          SK-D840N ZWRT 固件（自建编译链，kuak123/ZWRT）
+
+          - 源码 pin commit: \`${{ steps.src.outputs.sha }}\`（fxfall/ZWRT next 同步点）
+          - 内核版本: ${{ steps.collect.outputs.kernel }}
+          - 编译环境: GitHub 官方 ubuntu-24.04 runner，apt 依赖，工具链源码编译；无第三方 Docker 镜像、无第三方工具链缓存
+          - zip: \`$ZIP\`，sha256 \`$ZIPSHA\`
+
+          ## 本轮添加的软件包
+
+          对齐 D840N v29（第二轮）: luci-app-statistics, luci-i18n-statistics-zh-cn, collectd-mod-thermal, udpxy, igmpproxy, etherwake, tailscale, e2fsprogs, block-mount, ppp, ppp-mod-pppoe, luci-proto-ppp, odhcpd-ipv6only, odhcp6c
+
+          USB WAN 安卓共享驱动（第三轮）: kmod-usb-net, kmod-usb-net-rndis, kmod-usb-net-cdc-ether, kmod-usb-net-cdc-ncm
+
+          builder 默认包面保留: luci-app-fwupdate, luci-app-ttyd, luci-app-upnp, luci-app-wol, luci-app-zte-iptv, luci-app-flowproxy（及各自 zh-cn 语言包）, iperf3, tcpdump, htop, curl, nano, rsync, firewall4
+
+          ## 与 builder 版的差异
+
+          - 编译链: 自建（官方 runner + 源码工具链），builder 版用 Nattsu39 Docker 镜像 + 工具链缓存
+          - 去掉 CONFIG_ALL_KMODS（仅影响 =m kmod apk 仓库，本构建不发布 apk repo，固件内 =y 包面不变）
+          - 其余 seed 配置与 builder 第三轮等效（target skyworth_sk-d840n、无 WiFi）
+          EOF
+          gh release create "$TAG" "$ZIP" zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "SK-D840N ZWRT self-build ${{ steps.src.outputs.short }}" \
+            --notes-file release-notes.md \
+            --target "${{ github.sha }}"
+          echo "Release tag: $TAG"
