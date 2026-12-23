@@ -102,14 +102,14 @@ jobs:
             LAN_IP="$(sed -n 's/^LAN_IP=//p' buildcfg/build/d840n-variant.conf | tail -1 | tr -d ' \r')"
           fi
           echo "Variant LAN_IP='${LAN_IP}'"
-          # Always inject SK-D840N defaults: lan4 electric WAN (wan2) and
+          # Always inject SK-D840N defaults: lan4 electric WAN (wan) and
           # power/pon/los/usb LED entries (uci-defaults, first boot).
           mkdir -p src/files/etc/uci-defaults
-          cp buildcfg/build/overlay/etc/uci-defaults/98-d840n-wan2-led \
-            src/files/etc/uci-defaults/98-d840n-wan2-led
-          chmod +x src/files/etc/uci-defaults/98-d840n-wan2-led
-          grep -q "network.wan2.device='lan4'" src/files/etc/uci-defaults/98-d840n-wan2-led
-          echo "Injected uci-defaults wan2/LED overlay."
+          cp buildcfg/build/overlay/etc/uci-defaults/98-d840n-wan-led \
+            src/files/etc/uci-defaults/98-d840n-wan-led
+          chmod +x src/files/etc/uci-defaults/98-d840n-wan-led
+          grep -q "network.wan.device='lan4'" src/files/etc/uci-defaults/98-d840n-wan-led
+          echo "Injected uci-defaults wan/LED overlay."
           if [ -n "$LAN_IP" ] && [ "$LAN_IP" != "192.168.1.1" ]; then
             sed "s/__LAN_IP__/${LAN_IP}/g" \
               buildcfg/build/overlay/etc/uci-defaults/99-lan-ip \
@@ -190,7 +190,7 @@ jobs:
           Kernel: $KVER
           Target: skyworth_sk-d840n (zxboot 32M FIT conf@133 + 196M UBI, TTL flash, no U-Boot env changes)
           Default LAN IP: ${{ steps.variant.outputs.lan_ip }} (LuCI http://${{ steps.variant.outputs.lan_ip }})
-          Default electric WAN: lan4 = wan2 (DHCP, metric 10, wan firewall zone)
+          Default electric WAN: lan4 = wan (DHCP, metric 10, wan firewall zone)
           Removed: UPnP (miniupnpd), ttyd web terminal. flowproxy kept, disabled by default.
           Flash: TFTP-boot initramfs.itb, then sysupgrade -n the squashfs-sysupgrade.bin.
           EOF
@@ -227,7 +227,7 @@ jobs:
           - 编译环境: GitHub 官方 ubuntu-24.04 runner，apt 依赖，工具链源码编译；无第三方 Docker 镜像、无第三方工具链缓存
           - zip: \`$ZIP\`，sha256 \`$ZIPSHA\`
           - **默认 LAN IP: ${{ steps.variant.outputs.lan_ip }}**（LuCI http://${{ steps.variant.outputs.lan_ip }}；RAM 版 initramfs 与 NAND 版 sysupgrade 均生效，uci-defaults 首次启动设置；failsafe/preinit IP 保持上游默认）
-          - **lan4 默认电口 WAN**: wan2 接口 DHCP、metric 10、已从 br-lan 桥摘除并加入 wan 防火墙 zone（uci-defaults 预置，RAM/NAND 均生效）
+          - **lan4 默认电口 WAN**: wan 接口 DHCP、metric 10、已从 br-lan 桥摘除并加入 wan 防火墙 zone（uci-defaults 预置，RAM/NAND 均生效）
           - **去掉 UPnP 与 ttyd**: 不装 miniupnpd / luci-app-upnp / ttyd / luci-app-ttyd（含 zh-cn 语言包）
           - **flowproxy 保留，默认关闭**（enabled=0，不运行）
           - **LED 配置补全**: power（常亮）/ pon / los（红灯 timer 闪烁，无光信号时）/ usb（usbport 触发器），与 lan1-lan4 一起可在 LuCI LED 页管理
@@ -247,7 +247,7 @@ jobs:
           - 编译链: 自建（官方 runner + 源码工具链），builder 版用 Nattsu39 Docker 镜像 + 工具链缓存
           - 去掉 CONFIG_ALL_KMODS（仅影响 =m kmod apk 仓库，本构建不发布 apk repo，固件内 =y 包面不变）
           - 其余 seed 配置与 builder 第三轮等效（target skyworth_sk-d840n、无 WiFi）
-          - 与上一自建版（lan9）的差异: lan4 默认电口 WAN（wan2）、去掉 UPnP/ttyd、LED 配置补全 power/pon/los/usb；默认 LAN 仍为 192.168.9.1（build/d840n-variant.conf 开关），flowproxy 保留默认关，其余包面不变
+          - 与上一自建版（lan9）的差异: lan4 默认电口 WAN（wan）、去掉 UPnP/ttyd、LED 配置补全 power/pon/los/usb；默认 LAN 仍为 192.168.9.1（build/d840n-variant.conf 开关），flowproxy 保留默认关，其余包面不变
           - 刷机注意: sysupgrade 不保留配置（取消勾选），刷后需重设 root 密码并恢复 Tailscale 身份
           EOF
           gh release create "$TAG" "$ZIP" zip.sha256 \

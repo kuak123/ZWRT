@@ -1,21 +1,26 @@
 #!/bin/sh
 # SK-D840N defaults (self-build overlay, runs on first boot; in initramfs
 # every boot is a first boot, so RAM and NAND builds behave the same):
-#  1. lan4 as electric WAN: wan2 DHCP interface (metric 10), removed from
-#     br-lan bridge, added to the wan firewall zone. The PON port keeps
-#     its own upstream default handling.
+#  1. lan4 as electric WAN: interface named wan (DHCP, metric 10),
+#     removed from br-lan bridge, added to the wan firewall zone.
+#     The PON port keeps its own upstream default handling.
 #  2. LED entries for power/pon/los/usb (board.d only configures lan1-4).
 #     ZWRT kernel has no zx279133-pon/los triggers; pon/los are driven by
 #     zte-pond (pon.main.led=on), so these entries just expose them in
 #     LuCI with the daemon's current behaviour (los = red timer blink
 #     when there is no optical signal).
 
-# --- wan2 on lan4 ---
+# --- wan on lan4 ---
+# Migrate the earlier wan2 name; keep an existing wan proto (e.g. PPPoE
+# after main-router cutover) when wan already points at lan4.
+wan_dev="$(uci -q get network.wan.device)"
 uci -q delete network.wan2
-uci set network.wan2=interface
-uci set network.wan2.proto='dhcp'
-uci set network.wan2.device='lan4'
-uci set network.wan2.metric='10'
+uci set network.wan=interface
+if [ "$wan_dev" != "lan4" ]; then
+	uci set network.wan.proto='dhcp'
+fi
+uci set network.wan.device='lan4'
+uci -q get network.wan.metric >/dev/null || uci set network.wan.metric='10'
 
 i=0
 while [ $i -lt 8 ]; do
@@ -34,7 +39,8 @@ while [ $i -lt 8 ]; do
 	[ -z "$name" ] && break
 	if [ "$name" = "wan" ]; then
 		uci -q del_list firewall.@zone[$i].network='wan2'
-		uci add_list firewall.@zone[$i].network='wan2'
+		uci -q del_list firewall.@zone[$i].network='wan'
+		uci add_list firewall.@zone[$i].network='wan'
 	fi
 	i=$((i + 1))
 done
