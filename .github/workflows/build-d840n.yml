@@ -142,7 +142,8 @@ jobs:
           for p in luci-app-statistics luci-i18n-statistics-zh-cn \
                    collectd-mod-thermal udpxy igmpproxy etherwake tailscale \
                    e2fsprogs block-mount ppp ppp-mod-pppoe luci-proto-ppp \
-                   odhcpd-ipv6only odhcp6c kmod-usb-net kmod-usb-net-rndis \
+                   odhcpd-ipv6only odhcp6c luci-app-tailscale-community \
+                   luci-i18n-tailscale-community-zh-cn kmod-usb-net kmod-usb-net-rndis \
                    kmod-usb-net-cdc-ether kmod-usb-net-cdc-ncm firewall4 \
                    luci-app-flowproxy; do
             grep -q "^CONFIG_PACKAGE_${p}=y" .config || { echo "MISSING =y: $p"; exit 1; }
@@ -191,7 +192,7 @@ jobs:
           Target: skyworth_sk-d840n (zxboot 32M FIT conf@133 + 196M UBI, TTL flash, no U-Boot env changes)
           Default LAN IP: ${{ steps.variant.outputs.lan_ip }} (LuCI http://${{ steps.variant.outputs.lan_ip }})
           Default electric WAN: lan4 = wan (DHCP, metric 10, wan firewall zone)
-          Removed: UPnP (miniupnpd), ttyd web terminal. flowproxy kept, disabled by default.
+          Removed: UPnP (miniupnpd), ttyd web terminal. flowproxy kept, disabled by default. Tailscale LuCI GUI included.
           Flash: TFTP-boot initramfs.itb, then sysupgrade -n the squashfs-sysupgrade.bin.
           EOF
           (cd "$STAGE" && sha256sum ./*.itb ./*.bin > sha256sums.txt && cat sha256sums.txt)
@@ -230,6 +231,7 @@ jobs:
           - **lan4 默认电口 WAN**: wan 接口 DHCP、metric 10、已从 br-lan 桥摘除并加入 wan 防火墙 zone（uci-defaults 预置，RAM/NAND 均生效）
           - **去掉 UPnP 与 ttyd**: 不装 miniupnpd / luci-app-upnp / ttyd / luci-app-ttyd（含 zh-cn 语言包）
           - **flowproxy 保留，默认关闭**（enabled=0，不运行）
+          - **Tailscale 图形界面**: luci-app-tailscale-community（+ zh-cn 语言包），LuCI 服务页管理状态/节点/守护进程
           - **LED 配置补全**: power（常亮）/ pon / los（红灯 timer 闪烁，无光信号时）/ usb（usbport 触发器），与 lan1-lan4 一起可在 LuCI LED 页管理
 
           ## 本轮添加的软件包
@@ -237,6 +239,8 @@ jobs:
           对齐 D840N v29（第二轮）: luci-app-statistics, luci-i18n-statistics-zh-cn, collectd-mod-thermal, udpxy, igmpproxy, etherwake, tailscale, e2fsprogs, block-mount, ppp, ppp-mod-pppoe, luci-proto-ppp, odhcpd-ipv6only, odhcp6c
 
           USB WAN 安卓共享驱动（第三轮）: kmod-usb-net, kmod-usb-net-rndis, kmod-usb-net-cdc-ether, kmod-usb-net-cdc-ncm
+
+          本轮新增: luci-app-tailscale-community, luci-i18n-tailscale-community-zh-cn（Tailscale 图形界面）
 
           builder 默认包面保留（去掉 ttyd/upnp 后）: luci-app-fwupdate, luci-app-wol, luci-app-zte-iptv, luci-app-flowproxy（及各自 zh-cn 语言包）, iperf3, tcpdump, htop, curl, nano, rsync, firewall4
 
@@ -247,7 +251,7 @@ jobs:
           - 编译链: 自建（官方 runner + 源码工具链），builder 版用 Nattsu39 Docker 镜像 + 工具链缓存
           - 去掉 CONFIG_ALL_KMODS（仅影响 =m kmod apk 仓库，本构建不发布 apk repo，固件内 =y 包面不变）
           - 其余 seed 配置与 builder 第三轮等效（target skyworth_sk-d840n、无 WiFi）
-          - 与上一自建版（lan9）的差异: lan4 默认电口 WAN（wan）、去掉 UPnP/ttyd、LED 配置补全 power/pon/los/usb；默认 LAN 仍为 192.168.9.1（build/d840n-variant.conf 开关），flowproxy 保留默认关，其余包面不变
+          - 与上一自建版（lan9）的差异: lan4 默认电口 WAN（wan）、去掉 UPnP/ttyd、LED 配置补全 power/pon/los/usb、新增 Tailscale 图形界面；默认 LAN 仍为 192.168.9.1（build/d840n-variant.conf 开关），flowproxy 保留默认关，其余包面不变
           - 刷机注意: sysupgrade 不保留配置（取消勾选），刷后需重设 root 密码并恢复 Tailscale 身份
           EOF
           gh release create "$TAG" "$ZIP" zip.sha256 \
