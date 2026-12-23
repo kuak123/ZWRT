@@ -1,0 +1,74 @@
+#!/bin/sh
+# SK-D840N defaults (self-build overlay, runs on first boot; in initramfs
+# every boot is a first boot, so RAM and NAND builds behave the same):
+#  1. lan4 as electric WAN: wan2 DHCP interface (metric 10), removed from
+#     br-lan bridge, added to the wan firewall zone. The PON port keeps
+#     its own upstream default handling.
+#  2. LED entries for power/pon/los/usb (board.d only configures lan1-4).
+#     ZWRT kernel has no zx279133-pon/los triggers; pon/los are driven by
+#     zte-pond (pon.main.led=on), so these entries just expose them in
+#     LuCI with the daemon's current behaviour (los = red timer blink
+#     when there is no optical signal).
+
+# --- wan2 on lan4 ---
+uci -q delete network.wan2
+uci set network.wan2=interface
+uci set network.wan2.proto='dhcp'
+uci set network.wan2.device='lan4'
+uci set network.wan2.metric='10'
+
+i=0
+while [ $i -lt 8 ]; do
+	name="$(uci -q get network.@device[$i].name)"
+	[ -z "$name" ] && break
+	if [ "$name" = "br-lan" ]; then
+		uci -q del_list network.@device[$i].ports='lan4'
+	fi
+	i=$((i + 1))
+done
+uci commit network
+
+i=0
+while [ $i -lt 8 ]; do
+	name="$(uci -q get firewall.@zone[$i].name)"
+	[ -z "$name" ] && break
+	if [ "$name" = "wan" ]; then
+		uci -q del_list firewall.@zone[$i].network='wan2'
+		uci add_list firewall.@zone[$i].network='wan2'
+	fi
+	i=$((i + 1))
+done
+uci commit firewall
+
+# --- LED completion ---
+uci -q delete system.led_power
+uci set system.led_power=led
+uci set system.led_power.name='POWER'
+uci set system.led_power.sysfs='green:power'
+uci set system.led_power.trigger='default-on'
+uci set system.led_power.default='1'
+
+uci -q delete system.led_pon
+uci set system.led_pon=led
+uci set system.led_pon.name='PON'
+uci set system.led_pon.sysfs='green:pon'
+uci set system.led_pon.trigger='none'
+uci set system.led_pon.default='0'
+
+uci -q delete system.led_los
+uci set system.led_los=led
+uci set system.led_los.name='LOS'
+uci set system.led_los.sysfs='red:los'
+uci set system.led_los.trigger='timer'
+uci set system.led_los.delayon='250'
+uci set system.led_los.delayoff='250'
+
+uci -q delete system.led_usb
+uci set system.led_usb=led
+uci set system.led_usb.name='USB'
+uci set system.led_usb.sysfs='green:usb'
+uci set system.led_usb.trigger='usbport'
+uci set system.led_usb.port='1-1 2-1 3-1 4-1'
+
+uci commit system
+exit 0
