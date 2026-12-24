@@ -247,6 +247,7 @@ jobs:
           本轮去掉的软件包: luci-app-ttyd, ttyd, luci-app-upnp, miniupnpd-nftables（及 zh-cn 语言包）
 
           2026-12-24 包面 review 新增: watchcat, luci-app-watchcat, luci-app-nlbwmon（及 zh-cn 语言包）
+          2026-12-24 晚新增: luci-app-udpxy（及 zh-cn 语言包）
 
           2026-12-24 包面 review 去掉: fwupdate, luci-app-fwupdate, 6in4, 6rd, ds-lite, gre, ipip, kmod-vxlan, kmod-macsec, luci-proto-gre, collectd-mod-iwinfo, collectd-mod-network（及 zh-cn 语言包）
 
