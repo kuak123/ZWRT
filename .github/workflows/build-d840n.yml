@@ -16,7 +16,7 @@ on:
       source_ref:
         description: "Source commit/branch to build (pin a full SHA for reproducibility)"
         required: true
-        default: "aa179e080eb30228d29e5341080b268e65373c90"
+        default: "d8a351989e376e74d902a79430b51c3d828ba9c9"
       publish_release:
         description: "Publish a GitHub Release with the firmware zip"
         type: boolean
@@ -50,7 +50,7 @@ jobs:
       - name: Checkout ZWRT source at pinned ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_ref || 'aa179e080eb30228d29e5341080b268e65373c90' }}
+          ref: ${{ inputs.source_ref || 'd8a351989e376e74d902a79430b51c3d828ba9c9' }}
           path: src
           fetch-depth: 1
 
@@ -153,7 +153,7 @@ jobs:
                    odhcpd-ipv6only odhcp6c luci-app-tailscale-community \
                    luci-i18n-tailscale-community-zh-cn kmod-usb-net kmod-usb-net-rndis \
                    kmod-usb-net-cdc-ether kmod-usb-net-cdc-ncm firewall4 \
-                   luci-app-flowproxy; do
+                   luci-app-flowproxy luci-app-udpxy; do
             grep -q "^CONFIG_PACKAGE_${p}=y" .config || { echo "MISSING =y: $p"; exit 1; }
           done
           grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840n=y' .config
