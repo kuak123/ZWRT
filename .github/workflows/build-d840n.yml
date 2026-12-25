@@ -207,6 +207,8 @@ jobs:
           ZIP="zwrt-skyworth_sk-d840n-${{ steps.src.outputs.short }}-selfbuild${{ steps.variant.outputs.suffix }}.zip"
           (cd "$STAGE" && zip -r "../$ZIP" .)
           sha256sum "$ZIP" | tee zip.sha256
+          cp "$STAGE"/*sysupgrade.bin ./sysupgrade.bin
+          sha256sum sysupgrade.bin | tee sysupgrade.bin.sha256
           echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
           ls -la "$ZIP"
 
@@ -267,7 +269,7 @@ jobs:
           - 与上一自建版（lan9）的差异: lan4 默认电口 WAN（wan）、去掉 UPnP/ttyd、LED 配置补全 power/pon/los/usb、新增 Tailscale 图形界面；默认 LAN 仍为 192.168.9.1（build/d840n-variant.conf 开关），flowproxy 保留默认关，其余包面不变
           - 刷机注意: sysupgrade 不保留配置（取消勾选），刷后需重设 root 密码并恢复 Tailscale 身份
           EOF
-          gh release create "$TAG" "$ZIP" zip.sha256 \
+          gh release create "$TAG" "$ZIP" zip.sha256 sysupgrade.bin sysupgrade.bin.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --title "SK-D840N ZWRT self-build ${{ steps.src.outputs.short }}${{ steps.variant.outputs.suffix }} (LAN ${{ steps.variant.outputs.lan_ip }})" \
             --notes-file release-notes.md \
